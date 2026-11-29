@@ -53,8 +53,9 @@ Prefer a calendar-style grid? **Year starts** lets each year begin on your birth
   draws it next to the note title by itself. Bases, Dataview and search can use the
   property. The command **Move circle markers into properties** converts older notes
   (after a dry run).
-- **Multi-week notes** — one note can cover several weeks (`03-05.28` in its
-  first lines, with one circle per week).
+- **Multi-week notes** — one note can cover several weeks, with one circle per week:
+  the `week` property (`week: "03-05.28"` or `week: ["03.28", "04.28", "05.28"]`) says
+  which, else a `03-05.28` in its first lines.
 - **Templates** — the week and day note templates are plain text in the settings,
   with starter templates (Minimal, Journal, Reflection) in English, Ukrainian and Polish.
   A new install starts with the Journal template in your language. Dates are written in

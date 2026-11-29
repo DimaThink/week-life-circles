@@ -2,7 +2,7 @@
 
 import { pad2, weekOfDoy } from "./calendar";
 import { squareClass } from "./squares";
-import { propertyCircles, type CircleProperty } from "./circleProperty";
+import { propertyCircles, readPropertyValues, type CircleProperty } from "./circleProperty";
 
 export type Reader<F> = (file: F) => Promise<string>;
 
@@ -61,15 +61,41 @@ export function headerSpan(lines: string[], start: number, ownYY: number | undef
 export const WEEK_PROPERTY = "week";
 
 /**
+ * The weeks a note covers, from its `week` property: `"10.25"`, `"10-11.25"` (any number
+ * of dash-separated weeks) or a list of them (`["10.25", "11.25"]`). Null when the note has
+ * no such property, a value that is not a week, or one of another year than `ownYY`.
+ */
+export function propertySpan(text: string, ownYY: number | undefined): { startWW: number; endWW: number } | null {
+  const values = readPropertyValues(text, WEEK_PROPERTY);
+  if (!values || values.length === 0 || ownYY === undefined) return null;
+  const weeks: number[] = [];
+  for (const v of values) {
+    const m = /^(\d{1,2}(?:-\d{1,2})*)\.(\d{2,3})$/.exec(v.trim());
+    if (!m || parseInt(m[2], 10) !== ownYY) return null;
+    weeks.push(...m[1].split("-").map((w) => parseInt(w, 10)));
+  }
+  return { startWW: Math.min(...weeks), endWW: Math.max(...weeks) };
+}
+
+/** The weeks a week note covers: its `week` property, else a `03-05.28` header line. */
+export function noteSpan(text: string, ownYY: number | undefined): { startWW: number; endWW: number } | null {
+  const lines = text.split(/\r?\n/);
+  return propertySpan(text, ownYY) ?? headerSpan(lines, contentStart(lines), ownYY);
+}
+
+/**
  * The `week` property of a week note: `WW.YY` from its file name, or `SS-EE.YY` for a
- * note covering several weeks. Null when the file name is not a week note's.
+ * note covering several weeks (what noteSpan reads back). Null when the file name is
+ * not a week note's.
  */
 export function weekNoteWeek(fileName: string, text: string): string | null {
   const p = parseWeekFilename(fileName);
   if (!p) return null;
-  const lines = text.split(/\r?\n/);
-  const span = headerSpan(lines, contentStart(lines), p.yy);
-  return span ? `${pad2(span.startWW)}-${pad2(span.endWW)}.${pad2(p.yy)}` : `${pad2(p.ww)}.${pad2(p.yy)}`;
+  const span = noteSpan(text, p.yy);
+  if (!span || (span.startWW === span.endWW && span.startWW === p.ww)) return `${pad2(p.ww)}.${pad2(p.yy)}`;
+  return span.startWW === span.endWW
+    ? `${pad2(span.startWW)}.${pad2(p.yy)}`
+    : `${pad2(span.startWW)}-${pad2(span.endWW)}.${pad2(p.yy)}`;
 }
 
 /** The `week` property of a day note: the personal week the day falls in (`WW.YY`). */
@@ -89,6 +115,7 @@ export async function readWeekData<F extends { name: string }>(
   // The circle property (one value per week the note covers) wins over inline markers.
   const squares = (prop && propertyCircles(content, prop)) || firstSquares(lines, start, squareKeys);
 
-  const span = headerSpan(lines, start, parseWeekFilename(file.name)?.yy);
+  // The `week` property (when its year is the file's), else the header line.
+  const span = noteSpan(content, parseWeekFilename(file.name)?.yy);
   return { squares, startWW: span?.startWW ?? null, endWW: span?.endWW ?? null };
 }

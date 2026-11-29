@@ -5,6 +5,7 @@ import type { WorkspaceLeaf } from 'obsidian';
 import { CellMap, CellShape, Settings, DEFAULT_SETTINGS, normalizeSettings, parseBirthDate, resolveAnchor, ageRange, freshInstallSettings, daySquareSet, markerSquares } from './config';
 import { migrate, SavedData } from './migrate';
 import { Calendar, WEEKS_PER_YEAR } from './calendar';
+import { weekCellsFrom, type WeekEntry } from './weekCells';
 import { decorateSquares, squareClass, squareImage } from './squares';
 import { dayNoteWeek, parseWeekFilename, readWeekData, weekNoteWeek, weekNotePath, WEEK_PROPERTY } from './weekFiles';
 import { parseDayFilename, readDayData } from './dayFiles';
@@ -697,8 +698,9 @@ export default class WeekLifeCirclesPlugin extends Plugin implements GridHost, M
     const p = parseWeekFilename(file.name);
     if (!p) return true;
     const { squares, startWW, endWW } = await readWeekData(this.readFile, file, this.squareKeys('week'), this.circleProp('week'));
-    // span file — continuation cells may have changed
-    if (squares.length > 1 || (startWW !== null && endWW !== null)) return false;
+    // span file — continuation cells may have changed (a `week` property naming just this week is not one)
+    const spans = startWW !== null && endWW !== null && (startWW !== p.ww || endWW !== p.ww);
+    if (squares.length > 1 || spans) return false;
     const yyk = String(p.yy), wwk = String(p.ww);
     const year = this.weekCells[yyk] ?? (this.weekCells[yyk] = {});
     // it used to be a span file: its old continuation cells must go
@@ -711,63 +713,14 @@ export default class WeekLifeCirclesPlugin extends Plugin implements GridHost, M
     const keys = this.squareKeys('week');
     const prop = this.circleProp('week');
 
-    type Entry = { squares: string[]; startWW: number | null; endWW: number | null; path: string; ww: number; yy: number };
+    type Entry = WeekEntry;
     const entries = await mapChunked(this.noteFiles('week'), READ_CHUNK, async (file): Promise<Entry | null> => {
       const p = parseWeekFilename(file.name);
       if (!p) return null;
       const data = await this.tryRead(file, () => readWeekData(this.readFile, file, keys, prop));
       return data && { ...data, path: file.path, ww: p.ww, yy: p.yy };
     });
-    const fileMap: Record<string, Record<string, Entry>> = {};
-    for (const e of entries) {
-      if (!e) continue;
-      const yyk = String(e.yy);
-      if (!fileMap[yyk]) fileMap[yyk] = {};
-      fileMap[yyk][String(e.ww)] = e;
-    }
-
-    const cells: CellMap = {};
-    const setCell = (ww: number, yy: number, square: string | null, path: string, overwrite: boolean): void => {
-      if (ww < 1 || ww > WEEKS_PER_YEAR) return;
-      const yyk = String(yy), wwk = String(ww);
-      if (!cells[yyk]) cells[yyk] = {};
-      if (overwrite || !cells[yyk][wwk]) cells[yyk][wwk] = { square: square || null, path };
-    };
-
-    // Sub-pass A — continuation cells (no overwrite)
-    for (const year of Object.values(fileMap)) {
-      for (const { squares, startWW, endWW, path, ww, yy } of Object.values(year)) {
-        if (squares.length <= 1) continue;
-
-        let sWW: number, eWW: number;
-        if (startWW !== null && endWW !== null) {
-          sWW = startWW; eWW = endWW;
-        } else {
-          let forward = true;
-          for (let i = 1; i < squares.length; i++) {
-            if (year[String(ww + i)] || ww + i > WEEKS_PER_YEAR) { forward = false; break; }
-          }
-          sWW = forward ? ww : ww - squares.length + 1;
-          eWW = forward ? ww + squares.length - 1 : ww;
-        }
-
-        const len = eWW - sWW + 1;
-        for (let i = 0; i < Math.min(squares.length, len); i++) setCell(sWW + i, yy, squares[i], path, false);
-      }
-    }
-
-    // Sub-pass B — direct cells (always overwrite)
-    for (const year of Object.values(fileMap)) {
-      for (const { squares, startWW, endWW, path, ww, yy } of Object.values(year)) {
-        let ownSquare: string | null = squares[0] || null;
-        if (squares.length > 1 && startWW !== null && endWW !== null) {
-          const idx = ww - startWW;
-          if (idx >= 0 && idx < squares.length) ownSquare = squares[idx];
-        }
-        setCell(ww, yy, ownSquare, path, true);
-      }
-    }
-
+    const cells = weekCellsFrom(entries.filter((e): e is Entry => e !== null));
     return this.storeCells('week', cells);
   }
 
