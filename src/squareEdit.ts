@@ -26,9 +26,19 @@ export function uniqueImageName(base: string, taken: { has(name: string): boolea
   }
 }
 
-/** Key of a new colour square; it ends up in a CSS class and note markup, so it stays plain. */
-export function colorSquareKey(name: string, now: number): string {
-  return `custom-${slugify(name)}-${now.toString(36)}`;
+/**
+ * Key of a new colour square: the name as people would type it in a note's property
+ * ('Dog' -> 'dog', 'Deep Work' -> 'deep-work'; letters of any alphabet are kept), with
+ * -2, -3, … when an existing square already answers to it by key or by display name.
+ */
+export function colorSquareKey(name: string, squares: { key: string; name: string }[]): string {
+  const base = name.normalize('NFC').toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '') || 'square';
+  const taken = new Set(squares.flatMap(q => [classBase(q.key), q.name.trim().toLowerCase()]));
+  for (let i = 1; ; i++) {
+    const key = i === 1 ? base : `${base}-${i}`;
+    if (!taken.has(key)) return key;
+  }
 }
 
 /** A copy of `list` with item `from` moved to `to`; unchanged copy when either is out of range. */

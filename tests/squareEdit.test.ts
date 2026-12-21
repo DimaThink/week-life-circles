@@ -1,3 +1,4 @@
+import { circleValue, propertyCircles, withCircleProperty } from '../src/circleProperty';
 import { describe, it, expect } from 'vitest';
 import {
   colorSquareKey, fitWithin, isHexColor, isSquareImageName, moveItem, slugify, squareClassClash, takenImageNames, uniqueImageName,
@@ -42,9 +43,25 @@ describe('uniqueImageName', () => {
 });
 
 describe('colorSquareKey', () => {
-  it('plain, unique-by-time key that is safe in a CSS class', () => {
-    expect(colorSquareKey('Deep Work', 0)).toBe('custom-deep-work-0');
-    expect(colorSquareKey('旅行', 35)).toBe('custom-square-z');
+  const sq = (key: string, name = key) => ({ key, name, color: '#111111' });
+  it('is the readable name, in any alphabet', () => {
+    expect(colorSquareKey('Dog', [])).toBe('dog');
+    expect(colorSquareKey(' Deep  Work! ', [])).toBe('deep-work');
+    expect(colorSquareKey('Собака', [])).toBe('собака');
+    expect(colorSquareKey('旅行', [])).toBe('旅行');
+    expect(colorSquareKey('!!!', [])).toBe('square');
+  });
+  it('is numbered when a square already has that key or name', () => {
+    expect(colorSquareKey('Work', [sq('work.png')])).toBe('work-2');
+    expect(colorSquareKey('Dog', [sq('dog'), sq('dog-2')])).toBe('dog-3');
+    expect(colorSquareKey('Dog', [sq('custom-dog-mxxr6yhz', 'Dog')])).toBe('dog-2');
+  });
+  it('reads back from a note property', () => {
+    for (const name of ['Dog', 'Собака', 'No', '2024']) {
+      const key = colorSquareKey(name, [sq('work.png')]);
+      const text = withCircleProperty('text', 'circle', [circleValue(key)]);
+      expect(propertyCircles(text, { names: ['circle'], squares: [sq('work.png'), sq(key, name)] })).toEqual([key]);
+    }
   });
 });
 

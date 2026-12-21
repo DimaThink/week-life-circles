@@ -442,7 +442,7 @@ export class SquareEditor {
     let sq: SquareDef;
     try {
       if (this.newMode === 'color') {
-        sq = { key: colorSquareKey(name, Date.now()), name, color: this.newColor };
+        sq = { key: colorSquareKey(name, squares), name, color: this.newColor };
       } else if (this.pending?.kind === 'vault') {
         // notes match squares by name without extension: rest.jpg would read as rest.png's notes
         if (squareClassClash(this.pending.file.name, keys)) {
