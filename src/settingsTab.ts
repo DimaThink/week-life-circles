@@ -17,6 +17,10 @@ interface WlcHost {
   readonly settings: Settings;
   saveSettings(): Promise<void>;
   readonly currentAge: number | null;
+  /** Circles are shared between devices through this vault file while it exists. */
+  readonly circleSyncFile: string;
+  readonly circleSyncOn: boolean;
+  setCircleSync(on: boolean): Promise<void>;
 }
 
 type TextKey = 'birthDate' | 'yearStartDate' | 'weekFolder' | 'dayFolder' | 'weekTemplatePath' | 'dayTemplatePath' | 'vaultPhotoFolder' | 'attachmentFolder' | 'immichUrl' | 'immichApiKey';
@@ -44,6 +48,11 @@ export class WeekLifeCirclesSettingTab extends PluginSettingTab {
     this.squares.dispose(); // flushes a pending (debounced) save
     this.daySquares.dispose();
     super.hide();
+  }
+
+  /** Circles arrived from another device: the rows on screen edit the old ones, so redraw. */
+  circlesChanged(): void {
+    if (this.containerEl.isConnected) this.display();
   }
 
   display(): void {
@@ -168,6 +177,13 @@ export class WeekLifeCirclesSettingTab extends PluginSettingTab {
     // --- Circles (previewed in the grid's current view; the view is switched from the grid's toolbar) ---
     new Setting(containerEl).setName(t('settings.circles')).setHeading()
       .setDesc(t('settings.circlesDesc'));
+    new Setting(containerEl)
+      .setName(t('settings.syncCircles'))
+      .setDesc(t('settings.syncCirclesDesc', { path: this.host.circleSyncFile }))
+      .addToggle(tg => tg.setValue(this.host.circleSyncOn).onChange(async v => {
+        await this.host.setCircleSync(v);
+        this.display(); // show what really happened
+      }));
     const custom = this.customProperty || !PROPERTY_PRESETS.includes(s.circleProperty);
     new Setting(containerEl)
       .setName(t('settings.circleProperty'))

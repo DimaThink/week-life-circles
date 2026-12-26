@@ -8,6 +8,8 @@ export interface SavedData {
   builtAt: number;
   dayCells: CellMap;
   dayBuiltAt: number;
+  /** This device already shares its circles through the vault file (see circleSync.ts). */
+  circlesJoined?: boolean;
 }
 
 function mergeSquares(custom: unknown): SquareDef[] {

@@ -157,7 +157,7 @@ const MAX_IMMICH_PAGE = 1000;
 const MAX_PHOTO_WIDTH = 4000;
 const MAX_DAY_GRID_YEARS = 30;
 
-function normalizeSquares(v: unknown): SquareDef[] {
+export function normalizeSquares(v: unknown): SquareDef[] {
   if (!Array.isArray(v)) return DEFAULT_SQUARES.map(q => ({ ...q }));
   const out: SquareDef[] = [];
   for (const q of v as unknown[]) {

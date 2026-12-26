@@ -151,6 +151,7 @@ safe.
 | Circle property | The frontmatter property new notes keep their circle in: `circle` (default), `square` (drawn as a square) or **Custom…**, a name of your own (drawn as a circle). `{{circle}}` or `{{square}}` in a template picks the property for notes from that template. |
 | Week property | On by default: new notes also get `week: "34.28"` (week `34` of personal year `28`; a note covering several weeks `"03-05.28"`; a day note the week the day falls in), so the week is visible even where the file name is not. The command **Move circle markers into properties** adds it to existing notes too. |
 | Circles | **Restore defaults** brings back the seven default circles in one click. The list of circles, previewed in your cell shape. Each is a name plus a color, or an image. Rename, recolor, reorder (the first one is preselected for new notes) or delete them; **Replace image** uploads a new picture under the same file name, so existing notes keep working. A colour circle can become an image circle (upload or pick a picture) and back again; notes that already use it follow along and show its new look. **Add a circle**: pick a color, or upload an image (shrunk to a small PNG and saved to your attachments folder) or choose a PNG/JPG already in your vault. |
+| Sync circles between devices | Off by default. When on, both circle lists live in `circles.json` in your week folder, so whatever syncs your notes (Self-hosted LiveSync, Obsidian Sync, iCloud, Syncthing…) syncs the circles too. Turn it on once, on the device whose circles you want; the others pick the file up by themselves and add any circles only they have. The file holds circles only, never the Immich key. With Obsidian Sync, enable **Sync all other types**. Turning it off deletes the file on all devices; each keeps its circles. |
 | Separate circles for days | Off by default. When on, a second circle list (**Day circles**, edited the same way) is used by day notes, the day grid and the new-day dialog; week notes keep the circles above. The day list starts as a copy of your circles at the time of the upgrade (the seven defaults on a new install), so day notes you already have keep their circles. Markers of both lists are coloured inside notes. |
 | Immich | Optional photo picker, see below. |
 | Configuration | **Export** copies all settings as one code; **Import** applies a pasted code, or fetches one from a URL you paste. Good for setting up a second device. |
@@ -193,6 +194,9 @@ The code is base64 of your settings and **includes your Immich API key**, so
 treat it like a password. You can also paste a **URL** that returns the config
 (raw JSON, or the same code) — the plugin fetches it only when you press Apply
 (see the network disclosure below).
+
+This is a one-time copy. To keep circles the same on all devices from then on, turn on
+**Sync circles between devices**.
 
 ## Commands
 

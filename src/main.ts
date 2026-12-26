@@ -4,6 +4,8 @@ import { obsidianLocale } from './momentFmt';
 import type { WorkspaceLeaf } from 'obsidian';
 import { CellMap, CellShape, Settings, DEFAULT_SETTINGS, normalizeSettings, parseBirthDate, resolveAnchor, ageRange, freshInstallSettings, daySquareSet, markerSquares } from './config';
 import { migrate, SavedData } from './migrate';
+import { CircleSync, circleSyncPath, type CircleSet } from './circleSync';
+import { ensureParentFolders } from './vaultUtil';
 import { Calendar, WEEKS_PER_YEAR } from './calendar';
 import { weekCellsFrom, type WeekEntry } from './weekCells';
 import { decorateSquares, squareClass, squareImage } from './squares';
@@ -99,6 +101,29 @@ export default class WeekLifeCirclesPlugin extends Plugin implements GridHost, M
   /** Cache work runs one job at a time, so a slow rebuild cannot overwrite a newer result. */
   private cacheQueue: Promise<unknown> = Promise.resolve();
   private unloaded = false;
+  private circlesJoined = false;
+  private settingTab: WeekLifeCirclesSettingTab | null = null;
+  private readonly circleSync = new CircleSync({
+    path: () => circleSyncPath(this.settings.weekFolder),
+    local: () => this.settings,
+    read: async path => {
+      const f = this.app.vault.getAbstractFileByPath(path);
+      return f instanceof TFile ? this.app.vault.read(f) : null;
+    },
+    write: async (path, text) => {
+      const f = this.app.vault.getAbstractFileByPath(path);
+      if (f instanceof TFile) { await this.app.vault.modify(f, text); return; }
+      await ensureParentFolders(this.app.vault, path);
+      await this.app.vault.create(path, text);
+    },
+    remove: async path => {
+      const f = this.app.vault.getAbstractFileByPath(path);
+      if (f instanceof TFile) await this.app.fileManager.trashFile(f);
+    },
+    joined: () => this.circlesJoined,
+    setJoined: async v => { this.circlesJoined = v; await this.persist(); },
+    adopt: circles => this.adoptCircles(circles),
+  });
   /** Bumped on every settings change: circles drawn from the note property are redrawn. */
   autoCircleVersion = 0;
   /** Last known: does Obsidian show the inline title? */
@@ -119,6 +144,7 @@ export default class WeekLifeCirclesPlugin extends Plugin implements GridHost, M
     this.weekBuiltAt = data.builtAt ?? 0;
     this.dayCells = data.dayCells ?? {};
     this.dayBuiltAt = data.dayBuiltAt ?? 0;
+    this.circlesJoined = data.circlesJoined === true;
     this.immich = new ImmichClient(this.settings);
     if (migrated || changed || fresh) await this.persist();
 
@@ -209,6 +235,16 @@ export default class WeekLifeCirclesPlugin extends Plugin implements GridHost, M
       for (const kind of ['week', 'day'] as const) {
         this.debounce.run(`${kind}-rebuild`, 2000, () => { void this.rebuildAndRerender(kind); });
       }
+      // Shared circles: the file may have changed while the app was closed, or arrive any time later.
+      const circleFile = (f: TAbstractFile, oldPath?: string): void => {
+        const path = circleSyncPath(this.settings.weekFolder);
+        if (f.path === path || oldPath === path) this.debounce.run('circle-sync', 300, () => { void this.pullCircles(); });
+      };
+      void this.pullCircles();
+      this.registerEvent(this.app.vault.on('create', f => circleFile(f)));
+      this.registerEvent(this.app.vault.on('modify', f => circleFile(f)));
+      this.registerEvent(this.app.vault.on('delete', f => circleFile(f)));
+      this.registerEvent(this.app.vault.on('rename', circleFile));
       this.registerEvent(this.app.vault.on('create', structural));
       this.registerEvent(this.app.vault.on('delete', structural));
       this.registerEvent(this.app.vault.on('rename', structural));
@@ -222,7 +258,8 @@ export default class WeekLifeCirclesPlugin extends Plugin implements GridHost, M
       }));
     });
 
-    this.addSettingTab(new WeekLifeCirclesSettingTab(this.app, this));
+    this.settingTab = new WeekLifeCirclesSettingTab(this.app, this);
+    this.addSettingTab(this.settingTab);
   }
 
   onunload(): void {
@@ -398,6 +435,7 @@ export default class WeekLifeCirclesPlugin extends Plugin implements GridHost, M
       builtAt: this.weekBuiltAt,
       dayCells: this.dayCells,
       dayBuiltAt: this.dayBuiltAt,
+      circlesJoined: this.circlesJoined,
     };
     await this.saveData(data);
   }
@@ -411,14 +449,48 @@ export default class WeekLifeCirclesPlugin extends Plugin implements GridHost, M
     this.weekBuiltAt = data.builtAt ?? 0;
     this.dayCells = data.dayCells ?? {};
     this.dayBuiltAt = data.dayBuiltAt ?? 0;
+    this.circlesJoined = data.circlesJoined === true;
     this.rebuildCalendar();
     this.syncMobileButton();
     this.refreshSquares();
     this.debounce.run('auto-circles', 300, () => this.refreshAutoCircles()); // settings save per keystroke
     this.debounce.run('apply-settings', 400, () => { void this.applySettings(); });
+    await this.pullCircles(); // the shared file wins over circles carried by a synced data.json
   }
 
-  /** Called by the setting tab after it edited `settings` in place. */
+  // ── Circles shared through a vault file ─────────────────────────────────
+
+  get circleSyncFile(): string { return circleSyncPath(this.settings.weekFolder); }
+
+  get circleSyncOn(): boolean {
+    return this.app.vault.getAbstractFileByPath(this.circleSyncFile) instanceof TFile;
+  }
+
+  async setCircleSync(on: boolean): Promise<void> {
+    try {
+      await (on ? this.circleSync.enable() : this.circleSync.disable());
+    } catch (e) {
+      this.circleSyncFailed(e);
+    }
+  }
+
+  private async pullCircles(): Promise<void> {
+    if (this.unloaded) return;
+    try { await this.circleSync.pull(); } catch (e) { this.circleSyncFailed(e); }
+  }
+
+  private circleSyncFailed(e: unknown): void {
+    console.error('week-life-circles: circle sync failed', e);
+    new Notice(t('settings.syncCirclesFailed', { path: this.circleSyncFile }));
+  }
+
+  /** Circles from another device: same follow-up as an edit in the settings, minus writing the file. */
+  private async adoptCircles(circles: CircleSet): Promise<void> {
+    Object.assign(this.settings, circles);
+    await this.storeSettings();
+    this.settingTab?.circlesChanged();
+  }
+
   /** Show or remove the floating grid button (mobile only), following settings.showMobileButton. */
   private syncMobileButton(): void {
     const want = Platform.isMobile && this.settings.showMobileButton && !this.unloaded;
@@ -435,7 +507,13 @@ export default class WeekLifeCirclesPlugin extends Plugin implements GridHost, M
     }
   }
 
+  /** Called by the setting tab after it edited `settings` in place. */
   async saveSettings(): Promise<void> {
+    await this.storeSettings();
+    try { await this.circleSync.push(); } catch (e) { this.circleSyncFailed(e); }
+  }
+
+  private async storeSettings(): Promise<void> {
     this.syncLanguage(); // the language picker and an imported config both land here
     this.syncMobileButton();
     this.rebuildCalendar();
